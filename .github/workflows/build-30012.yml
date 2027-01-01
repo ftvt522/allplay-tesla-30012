@@ -1,0 +1,73 @@
+name: Build AllPlay 300.12
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies (same as Dockerfile)
+        run: |
+          sudo apt-get update
+          DEBIAN_FRONTEND=noninteractive sudo apt-get install -y --no-install-recommends \
+            g++ cmake make pkg-config openssl \
+            libssl-dev libbluetooth-dev libdbus-1-dev dbus-daemon libavformat-dev \
+            libexpat1-dev libcurl4-openssl-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
+            libva-dev libasound2-dev libopus-dev libcairo2-dev libx11-dev \
+            libxrender-dev libxcomposite-dev libxdamage1 libxdamage-dev libxcb1-dev xauth xvfb xdotool \
+            python3 fonts-dejavu-core curl ca-certificates
+
+      - name: Prepare Qt 4.8.7 headers
+        run: |
+          set -e
+          curl -fL --retry 3 --connect-timeout 20 -o qt4.tar.gz https://download.qt.io/archive/qt/4.8/4.8.7/qt-everywhere-opensource-src-4.8.7.tar.gz
+          tar -xzf qt4.tar.gz
+          QTDIR="$PWD/qt-everywhere-opensource-src-4.8.7"
+          if [ ! -f "$QTDIR/include/QtCore/QObject" ] || [ ! -f "$QTDIR/include/QtCore/qconfig.h" ]; then
+            echo "Running Qt configure to generate qconfig.h and include links..."
+            (cd "$QTDIR" && ./configure -opensource -confirm-license -fast -no-webkit -no-phonon -no-opengl -no-declarative -prefix /tmp/qt4out > qtconf.log 2>&1 || { tail -60 qtconf.log; exit 1; })
+          fi
+          ls -la "$QTDIR/include/QtCore/QObject" "$QTDIR/include/QtCore/qconfig.h"
+          echo "QT4_INCLUDE=$QTDIR/include" >> "$GITHUB_ENV"
+
+      - name: Build FFmpeg libavformat.a
+        run: |
+          set -e
+          mkdir -p third_party/ffmpeg
+          if [ ! -f third_party/ffmpeg/ffmpeg-6.1.5.tar.gz ]; then
+            curl -fL --retry 5 --connect-timeout 20 -o third_party/ffmpeg/ffmpeg-6.1.5.tar.gz https://ffmpeg.org/releases/ffmpeg-6.1.5.tar.gz || \
+            curl -fL --retry 3 --connect-timeout 20 -o third_party/ffmpeg/ffmpeg-6.1.5.tar.gz https://www.ffmpeg.org/releases/ffmpeg-6.1.5.tar.gz
+          fi
+          echo "b8c8e926b948c14df1264cd0beac1c773df9170ac9cac97bdf1275cd3d385902  third_party/ffmpeg/ffmpeg-6.1.5.tar.gz" | sha256sum -c -
+          ./scripts/build-ffmpeg.sh --native --jobs 4
+
+      - name: Build AllPlay for 2026.26.300.12
+        run: |
+          ./scripts/build.sh --native --jobs 4 -DALLPLAY_QTCAR_PROFILE=2026.26.300.12
+
+      - name: Package release directory
+        run: |
+          set -e
+          rm -rf dist/allplay-tesla
+          cmake --install build/release --prefix dist/allplay-tesla
+          ls -la dist/allplay-tesla/restart_media.sh \
+                 dist/allplay-tesla/bin/allplay-rootd \
+                 dist/allplay-tesla/bin/carplay-view \
+                 dist/allplay-tesla/apps/AllPlayView/libAllPlayView.so \
+                 dist/allplay-tesla/inject/allplay_sched4.so
+          tar -C dist -czf allplay-tesla-300.12.tar.gz allplay-tesla
+          ls -lh allplay-tesla-300.12.tar.gz
+
+      - name: Upload deploy tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: allplay-tesla-300.12
+          path: allplay-tesla-300.12.tar.gz
+          retention-days: 7
