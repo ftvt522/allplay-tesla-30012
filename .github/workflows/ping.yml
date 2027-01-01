@@ -1,4 +1,10 @@
 name: ping
-on: [push]
-jobs:/n  t:/n    runs-on: ubuntu-24.04
-    steps:/n      - run: echo hello
+on:
+  push:
+    branches: [ ci-test ]
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Say hello
+        run: echo hello
