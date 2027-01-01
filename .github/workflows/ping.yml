@@ -1,4 +1,4 @@
 name: ping
 on: [push]
-jobs:/n  t:/n    runs-on: ubuntu-latest
+jobs:/n  t:/n    runs-on: ubuntu-24.04
     steps:/n      - run: echo hello
